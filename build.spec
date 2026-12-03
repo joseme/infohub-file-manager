@@ -34,5 +34,10 @@ exe = EXE(
     upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
+    # Con consola: es la ventana que se cierra para salir del File Manager
+    # (la interfaz corre en el navegador).
     console=True,
+    # Ícono del .exe en Windows; en Linux PyInstaller lo ignora (el .deb y el
+    # .rpm llevan su propio ícono).
+    icon="packaging/icons/infohub-file-manager.ico",
 )

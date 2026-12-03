@@ -1,0 +1,42 @@
+# Paquetes .deb y .rpm del File Manager (nfpm, https://nfpm.goreleaser.com).
+# Los arma build_linux.sh después de PyInstaller: nfpm pkg -p deb|rpm.
+# VERSION llega por el entorno (p. ej. 1.5.0, sin la «v»).
+name: infohub-file-manager
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: 1
+section: utils
+priority: optional
+maintainer: KnowHub <info@knowhub.tech>
+vendor: KnowHub
+homepage: https://knowhub.tech
+license: Proprietary
+description: |
+  InfoHub File Manager
+  Sincroniza carpetas de tu equipo con los workspaces de InfoHub.
+recommends:
+  - xdg-utils
+contents:
+  # La carpeta es del paquete: así rpm/dpkg la borran al desinstalar.
+  - dst: /opt/infohub-file-manager
+    type: dir
+    file_info:
+      mode: 0755
+  - src: dist/infohub-file-manager
+    dst: /opt/infohub-file-manager/infohub-file-manager
+    file_info:
+      mode: 0755
+  - src: dist/assets
+    dst: /opt/infohub-file-manager/assets
+    type: tree
+  - src: /opt/infohub-file-manager/infohub-file-manager
+    dst: /usr/bin/infohub-file-manager
+    type: symlink
+  - src: packaging/linux/infohub-file-manager.desktop
+    dst: /usr/share/applications/infohub-file-manager.desktop
+  - src: packaging/icons/infohub-file-manager.png
+    dst: /usr/share/icons/hicolor/256x256/apps/infohub-file-manager.png
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+  postremove: packaging/linux/postremove.sh

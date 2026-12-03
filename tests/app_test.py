@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from app import InfoHubFileManager, child_dirs, home_relative
+from app import InfoHubFileManager, already_running, child_dirs, home_relative
 from workspace_map import slug_naive
 
 
@@ -2315,3 +2315,17 @@ class TestImageDescriptionSetting:
         monkeypatch.delenv("IMAGE_DESCRIPTION_ACTIVATE", raising=False)
         assert image_description_setting({"image_description_active": False}) is False
         assert image_description_setting({}) is True
+
+
+class TestAlreadyRunning:
+    """Abrir el File Manager otra vez muestra el que ya corre en vez de fallar."""
+
+    def test_detects_a_listening_port(self):
+        import socket
+
+        with socket.socket() as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen()
+            port = srv.getsockname()[1]
+            assert already_running(port) is True
+        assert already_running(port) is False

@@ -11,11 +11,62 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 # PyInstaller onefile: __file__ resolves inside the ephemeral _MEIPASS extraction
-# dir, so config.json must be anchored to the real executable's location instead.
-BASE_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
-# CONFIG_FILE permite guardarlo fuera del código, p. ej. en el volumen /data
-# del contenedor (instalador de InfoHub): así sobrevive a reconstruir la imagen.
-CONFIG_FILE = Path(os.getenv("CONFIG_FILE") or BASE_DIR / "config.json")
+# dir, so assets/ must be anchored to the real executable's location instead.
+# resolve(): instalado, /usr/bin/infohub-file-manager es un enlace a /opt/...
+BASE_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).parent
+FROZEN = bool(getattr(sys, "frozen", False))
+APP_DIR_NAME = "InfoHub File Manager"
+
+
+def user_data_dir(platform: str = sys.platform, env=os.environ, home: Path | None = None) -> Path:
+    """Carpeta de datos del usuario: config.json, .env e infohub.log.
+
+    El ejecutable instalado (Setup.exe, .deb, .rpm) vive en una carpeta que el
+    usuario no puede escribir (/opt, Program Files), así que sus datos van aquí.
+    """
+    home = home or Path.home()
+    if platform.startswith("win"):
+        base = env.get("APPDATA")
+        return (Path(base) if base else home / "AppData" / "Roaming") / APP_DIR_NAME
+    if platform == "darwin":
+        return home / "Library" / "Application Support" / APP_DIR_NAME
+    base = env.get("XDG_CONFIG_HOME")
+    return (Path(base) if base else home / ".config") / "infohub-file-manager"
+
+
+def resolve_data_dir() -> Path:
+    """INFOHUB_FM_DATA_DIR manda; el ejecutable usa la carpeta del usuario y el
+    código fuente (desarrollo, contenedor) su propia carpeta, como siempre."""
+    if os.getenv("INFOHUB_FM_DATA_DIR"):
+        return Path(os.environ["INFOHUB_FM_DATA_DIR"])
+    return user_data_dir() if FROZEN else BASE_DIR
+
+
+def migrate_portable_config(data_dir: Path, base_dir: Path) -> bool:
+    """Hasta la v1.4.0 el ejecutable guardaba config.json y .env junto a sí
+    mismo. La primera vez que corre una versión nueva desde esa carpeta, los
+    copia a la de datos para no perder la configuración. Devuelve si copió."""
+    if data_dir == base_dir:
+        return False
+    copied = False
+    for name in ("config.json", ".env"):
+        old, new = base_dir / name, data_dir / name
+        if old.is_file() and not new.exists():
+            try:
+                data_dir.mkdir(parents=True, exist_ok=True)
+                new.write_bytes(old.read_bytes())
+                copied = True
+            except OSError as e:
+                logger.warning(f"No se pudo copiar {old} a {new}: {e}")
+    return copied
+
+
+DATA_DIR = resolve_data_dir()
+if FROZEN:
+    migrate_portable_config(DATA_DIR, BASE_DIR)
+# CONFIG_FILE permite guardarlo en otro lado, p. ej. en el volumen /data del
+# contenedor (instalador de InfoHub): así sobrevive a reconstruir la imagen.
+CONFIG_FILE = Path(os.getenv("CONFIG_FILE") or DATA_DIR / "config.json")
 
 DEFAULTS = {
     "app_title": "InfoHub File Manager",
@@ -74,6 +125,7 @@ class ConfigManager:
 
     def save(self):
         try:
+            self.config_path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.config_path, "w", encoding="utf-8") as f:
                 json.dump(self._config, f, indent=2, ensure_ascii=False)
             logger.info(f"Config saved to {self.config_path}")

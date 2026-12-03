@@ -278,14 +278,38 @@ curl http://localhost:11434/api/tags
 
 Además de correr desde código fuente (`python app.py`), hay dos formas de distribuir la app:
 
-### Ejecutable standalone (PyInstaller)
+### Instaladores (Windows y Linux)
 
 ```bash
-./build_linux.sh      # genera dist/infohub-file-manager
-build_windows.bat      # genera dist\infohub-file-manager.exe
+./build_linux.sh      # dist/instaladores: .deb, .rpm, .tar.gz, instalar.sh, instalar.ps1
+build_windows.bat     # dist\instaladores: infohub-file-manager-setup.exe (Inno Setup 7)
 ```
 
-El ejecutable lee `config.json` desde su propio directorio (no desde una carpeta temporal), así que puede moverse junto al binario a cualquier máquina.
+Todo lo que queda en `dist/instaladores` se sube a la release de GitHub. Los nombres no llevan la versión, así que `releases/latest/download/<nombre>` siempre baja la última.
+
+Instalado, el File Manager guarda `config.json`, `.env` e `infohub.log` en la carpeta del usuario: `%APPDATA%\InfoHub File Manager` en Windows y `~/.config/infohub-file-manager` en Linux. `INFOHUB_FM_DATA_DIR` cambia esa carpeta. La primera vez que corre, una versión nueva copia ahí el `config.json` y el `.env` de un ejecutable suelto (v1.4.0 o anterior).
+
+### Comando de instalación del piloto
+
+La página del piloto en Infohub Chat le da a cada prospecto un comando ya armado con su URL de InfoHub y su usuario. El comando baja el instalador de la última release, lo instala sin preguntas, escribe `ANYTHINGLLM_BASE_URL` e `INFOHUB_USERNAME` en el `.env` del usuario y abre el File Manager. Así el prospecto solo tiene que escribir su contraseña.
+
+```powershell
+# Windows (PowerShell; no pide administrador)
+& ([scriptblock]::Create((irm https://github.com/joseme/infohub-file-manager/releases/latest/download/instalar.ps1))) -Url 'https://infohub.ejemplo.com' -Usuario 'ana'
+```
+
+```bash
+# Linux (Debian/Ubuntu con apt; Fedora/RHEL/openSUSE con dnf, yum o zypper; pide sudo)
+curl -fsSL https://github.com/joseme/infohub-file-manager/releases/latest/download/instalar.sh | bash -s -- --url 'https://infohub.ejemplo.com' --usuario 'ana'
+```
+
+Los dos scripts comprueban la suma SHA-256 del instalador (`<nombre>.sha256`, que está en la misma release) y conservan el resto del `.env`, como la API key. Opciones:
+- `-SoloEnv` / `--solo-env`: escribe solo el `.env`, sin instalar nada.
+- `-NoAbrir` / `--no-abrir`: no abre el File Manager al terminar.
+
+### Ejecutable suelto (PyInstaller)
+
+`dist/infohub-file-manager` (Linux) y `dist\infohub-file-manager.exe` (Windows) también corren sin instalar, y en Linux salen además en el `.tar.gz`.
 
 ### Docker
 

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=InfoHub File Manager
+Comment=Sincroniza tus carpetas con InfoHub
+Comment[en]=Sync your folders with InfoHub
+Exec=/opt/infohub-file-manager/infohub-file-manager
+Icon=infohub-file-manager
+Terminal=false
+Categories=Office;Utility;
+StartupNotify=false
