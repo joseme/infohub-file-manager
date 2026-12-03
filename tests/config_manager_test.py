@@ -203,5 +203,68 @@ class TestConfigFileFromEnv:
         import config_manager
 
         monkeypatch.delenv("CONFIG_FILE", raising=False)
+        monkeypatch.delenv("INFOHUB_FM_DATA_DIR", raising=False)
         mod = importlib.reload(config_manager)
+        # Desde el código fuente (no congelado), los datos siguen junto al código.
+        assert mod.DATA_DIR == mod.BASE_DIR
         assert mod.CONFIG_FILE == mod.BASE_DIR / "config.json"
+
+    def test_data_dir_env(self, tmp_path: Path, monkeypatch):
+        import importlib
+        import config_manager
+
+        monkeypatch.delenv("CONFIG_FILE", raising=False)
+        monkeypatch.setenv("INFOHUB_FM_DATA_DIR", str(tmp_path))
+        try:
+            mod = importlib.reload(config_manager)
+            assert mod.CONFIG_FILE == tmp_path / "config.json"
+        finally:
+            monkeypatch.delenv("INFOHUB_FM_DATA_DIR")
+            importlib.reload(config_manager)
+
+
+class TestUserDataDir:
+    """Instalado, el ejecutable guarda sus datos en la carpeta del usuario."""
+
+    def test_windows_uses_appdata(self, tmp_path: Path):
+        from config_manager import user_data_dir
+
+        assert user_data_dir("win32", {"APPDATA": str(tmp_path)}) == tmp_path / "InfoHub File Manager"
+
+    def test_linux_uses_xdg_config(self, tmp_path: Path):
+        from config_manager import user_data_dir
+
+        assert user_data_dir("linux", {"XDG_CONFIG_HOME": str(tmp_path)}) == tmp_path / "infohub-file-manager"
+        assert user_data_dir("linux", {}, home=tmp_path) == tmp_path / ".config" / "infohub-file-manager"
+
+    def test_save_creates_the_folder(self, tmp_path: Path):
+        cm = ConfigManager(tmp_path / "nueva" / "config.json")
+        cm.set("app_title", "X")
+        assert cm.save() is True
+        assert (tmp_path / "nueva" / "config.json").is_file()
+
+
+class TestMigratePortableConfig:
+    """La configuración de un ejecutable suelto (v1.4.0) pasa a la carpeta del usuario."""
+
+    def test_copies_config_and_env_once(self, tmp_path: Path):
+        from config_manager import migrate_portable_config
+
+        base, data = tmp_path / "exe", tmp_path / "datos"
+        base.mkdir()
+        (base / "config.json").write_text('{"app_title": "Viejo"}', encoding="utf-8")
+        (base / ".env").write_text("APP_PORT=8600\n", encoding="utf-8")
+        assert migrate_portable_config(data, base) is True
+        assert json.loads((data / "config.json").read_text(encoding="utf-8"))["app_title"] == "Viejo"
+        assert (data / ".env").read_text(encoding="utf-8") == "APP_PORT=8600\n"
+
+        # Una configuración ya guardada en la carpeta del usuario no se pisa.
+        (data / "config.json").write_text('{"app_title": "Nuevo"}', encoding="utf-8")
+        assert migrate_portable_config(data, base) is False
+        assert json.loads((data / "config.json").read_text(encoding="utf-8"))["app_title"] == "Nuevo"
+
+    def test_same_folder_does_nothing(self, tmp_path: Path):
+        from config_manager import migrate_portable_config
+
+        (tmp_path / "config.json").write_text("{}", encoding="utf-8")
+        assert migrate_portable_config(tmp_path, tmp_path) is False

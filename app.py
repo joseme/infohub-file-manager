@@ -4,6 +4,7 @@ Panel de control para sincronizar archivos con AnythingLLM/InfoHub
 """
 
 import os
+import sys
 import asyncio
 import base64
 import logging
@@ -19,7 +20,7 @@ import flet as ft
 from flet import Icons
 import ui_theme as T
 from dotenv import load_dotenv
-from config_manager import ConfigManager, DEFAULTS, BASE_DIR
+from config_manager import ConfigManager, DEFAULTS, BASE_DIR, DATA_DIR
 from workspace_map import WorkspaceResolver, slug_naive
 import sync_guards
 import features
@@ -29,15 +30,17 @@ import i18n
 from i18n import Translator
 
 # Load environment variables
-# Anclado al dir del ejecutable, no al CWD: si no, doble click no lee el .env
-load_dotenv(BASE_DIR / ".env")
+# Anclado a la carpeta de datos, no al CWD: si no, doble click no lee el .env
+# (en desarrollo y en el contenedor, DATA_DIR es la carpeta del código).
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+load_dotenv(DATA_DIR / ".env")
 
 # Configure logging
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO"),
     format="%(asctime)s - %(levelname)s - %(message)s",
     handlers=[
-        logging.FileHandler(os.getenv("LOG_FILE") or str(BASE_DIR / "infohub.log")),
+        logging.FileHandler(os.getenv("LOG_FILE") or str(DATA_DIR / "infohub.log")),
         logging.StreamHandler(),
     ],
 )
@@ -1489,8 +1492,11 @@ def _build(page: ft.Page, session: dict):
         text_size=13,
         width=360,
     )
+    # INFOHUB_USERNAME lo escribe en el .env el comando de instalación de la
+    # página del piloto (packaging/instalar.ps1 e instalar.sh).
     login_username = T.textfield(
         label=tr("login.username"),
+        value=os.getenv("INFOHUB_USERNAME", "").strip(),
         dense=True,
         content_padding=ft.padding.Padding.symmetric(horizontal=10, vertical=8),
         text_size=13,
@@ -2957,10 +2963,31 @@ def _build(page: ft.Page, session: dict):
         _handle_ticket_login(sso_ticket)
 
 
+def already_running(port: int, host: str = "127.0.0.1") -> bool:
+    """True si ya hay algo escuchando en el puerto de la app.
+
+    Instalado, el File Manager se abre desde el menú o el escritorio: abrirlo
+    otra vez no debe fallar con «puerto en uso», sino mostrar el que ya corre.
+    """
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((host, port)) == 0
+
+
 if __name__ == "__main__":
+    port = int(os.getenv("APP_PORT", 8500))
+    if already_running(port):
+        import webbrowser
+
+        logger.info(f"El File Manager ya está abierto en el puerto {port}: se abre en el navegador")
+        webbrowser.open(f"http://127.0.0.1:{port}/")
+        sys.exit(0)
+    print(f"InfoHub File Manager: http://127.0.0.1:{port}/ — no cierres esta ventana mientras lo uses.", flush=True)
     ft.run(
         main,
         view=ft.AppView.WEB_BROWSER,
-        port=int(os.getenv("APP_PORT", 8500)),
+        port=port,
         assets_dir=str(Path(BASE_DIR) / "assets"),
     )
