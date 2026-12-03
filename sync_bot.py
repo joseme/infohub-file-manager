@@ -22,6 +22,12 @@ corriendo (flock de logs/actualizar.lock) el bot espera.
     ./venv/bin/python sync_bot.py --max-subidas 50   # limita por corrida
     ./venv/bin/python sync_bot.py --sin-esperar-locks
     ./venv/bin/python sync_bot.py --borrar-huerfanos --forzar-borrado
+    ./venv/bin/python sync_bot.py --config sync_bot.sc2.json   # otro InfoHub
+
+Con --config, el JSON puede apuntar a otro InfoHub: "infohub_url" y
+"api_key_archivo" (un archivo con solo la API key, permisos 600) reemplazan
+a los de config.json. Cada configuración usa su propio lock (logs/<nombre>.lock)
+y conviene darle su propio "estado".
 
 El borrado de huérfanos pasa por las guardas de sync_guards.py: no borra si la
 carpeta está vacía, si se iría más de umbral_borrado_pct % del workspace o si
@@ -84,15 +90,45 @@ log = logging.getLogger("sync_bot")
 
 # --- utilidades ---------------------------------------------------------------
 
-def cargar_bot_config() -> dict:
+def cargar_bot_config(ruta: pathlib.Path = CONFIG_BOT) -> dict:
     cfg = dict(DEFAULTS_BOT)
     try:
-        cfg.update(json.loads(CONFIG_BOT.read_text(encoding="utf8")))
+        cfg.update(json.loads(ruta.read_text(encoding="utf8")))
     except FileNotFoundError:
-        print(f"Aviso: no existe {CONFIG_BOT.name}; se usan los valores por defecto")
+        if ruta != CONFIG_BOT:
+            raise SystemExit(f"Error: no existe {ruta}")
+        print(f"Aviso: no existe {ruta.name}; se usan los valores por defecto")
     except ValueError as e:
-        print(f"Error leyendo {CONFIG_BOT.name}: {e}")
+        print(f"Error leyendo {ruta.name}: {e}")
     return cfg
+
+
+def aplicar_destino(bot_cfg: dict, base: pathlib.Path = BASE, env=os.environ) -> str | None:
+    """Apunta a otro InfoHub si la configuración lo pide. Devuelve un error o None.
+
+    InfoHubFileManager lee ANYTHINGLLM_BASE_URL y ANYTHINGLLM_API_KEY antes que
+    config.json, así que basta con fijarlas para esta corrida.
+    """
+    url = (bot_cfg.get("infohub_url") or "").strip().rstrip("/")
+    archivo = (bot_cfg.get("api_key_archivo") or "").strip()
+    if not url and not archivo:
+        return None
+    if not url or not archivo:
+        return "infohub_url y api_key_archivo van juntos"
+    ruta = pathlib.Path(archivo).expanduser()
+    if not ruta.is_absolute():
+        ruta = base / ruta
+    try:
+        if ruta.stat().st_mode & 0o077:
+            return f"{ruta} debe tener permisos 600 (solo el dueño)"
+        clave = ruta.read_text(encoding="utf8").strip()
+    except OSError as e:
+        return f"no se pudo leer {ruta}: {e.strerror}"
+    if not clave:
+        return f"{ruta} está vacío"
+    env["ANYTHINGLLM_BASE_URL"] = url
+    env["ANYTHINGLLM_API_KEY"] = clave
+    return None
 
 
 def leer_env(ruta: pathlib.Path) -> dict:
@@ -377,6 +413,8 @@ def sincronizar_carpeta(mgr: InfoHubFileManager, resolver: WorkspaceResolver, ca
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default=str(CONFIG_BOT),
+                    help="JSON del bot (por defecto sync_bot.json); puede apuntar a otro InfoHub")
     ap.add_argument("--carpetas", help="lista separada por comas; por defecto las de sync_bot.json")
     ap.add_argument("--dry-run", action="store_true", help="solo reporta lo que haría")
     ap.add_argument("--sin-telegram", action="store_true")
@@ -391,7 +429,14 @@ def main() -> int:
                          "(no la de montaje caído); usar solo tras revisar un --dry-run")
     args = ap.parse_args()
 
-    bot_cfg = cargar_bot_config()
+    ruta_cfg = pathlib.Path(args.config)
+    if not ruta_cfg.is_absolute():
+        ruta_cfg = BASE / ruta_cfg
+    bot_cfg = cargar_bot_config(ruta_cfg)
+    problema_destino = aplicar_destino(bot_cfg)
+    if problema_destino:
+        print(f"Error en {ruta_cfg.name}: {problema_destino}")
+        return 2
     if args.sin_actualizar:
         bot_cfg["actualizar_cambiados"] = False
     if args.borrar_huerfanos:
@@ -407,7 +452,8 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
     logging.getLogger().addHandler(logging.FileHandler(log_p, encoding="utf8"))
 
-    lock = (LOGS / "sync_bot.lock").open("w")
+    # Un lock por configuración: la carga hacia otro InfoHub no frena la local.
+    lock = (LOGS / f"{ruta_cfg.stem}.lock").open("w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -491,7 +537,8 @@ def main() -> int:
         estado_p.write_text(json.dumps(estado, indent=1), encoding="utf8")
 
     total_seg = round((datetime.datetime.now() - inicio).total_seconds())
-    lineas = [f"Sincronización InfoHub — {inicio:%Y-%m-%d %H:%M}"
+    destino = f" → {mgr.base_url}" if bot_cfg.get("infohub_url") else ""
+    lineas = [f"Sincronización InfoHub{destino} — {inicio:%Y-%m-%d %H:%M}"
               + (" (dry-run)" if args.dry_run else "")]
     for r in resultados:
         if r.get("protegido"):
