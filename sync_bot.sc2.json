@@ -1,0 +1,26 @@
+{
+  "root": "/home/jose/Documentos/Infohub",
+  "carpetas": [
+    "Guias Hacienda CR",
+    "Legislación Seguros CR",
+    "Tributación CR",
+    "Legislación Laboral CR",
+    "Jurisprudencia Seguros CR",
+    "Jurisprudencia Tributaria CR"
+  ],
+  "infohub_url": "https://sc2.knowhub.tech:3001",
+  "api_key_archivo": "~/.config/infohub_file_manager/sc2-bases.key",
+  "estado": "logs/estado_sync_sc2.json",
+  "crear_workspaces": false,
+  "borrar_huerfanos": false,
+  "umbral_borrado_pct": 50,
+  "minimo_borrado": 10,
+  "actualizar_cambiados": true,
+  "esperar_locks": [
+    "/home/jose/cr-tributario/logs/actualizar.lock",
+    "/home/jose/cr-laboral/logs/actualizar.lock",
+    "/home/jose/cr-seguros/logs/actualizar.lock"
+  ],
+  "espera_max_min": 240,
+  "telegram": true
+}
